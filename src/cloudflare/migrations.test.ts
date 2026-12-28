@@ -12,6 +12,7 @@ const MIGRATION = readFileSync(join(ROOT, 'migrations/0001_outbox_delivered_at.s
 const MIGRATION_DOWNLOAD_URL = readFileSync(join(ROOT, 'migrations/0002_package_download_url_and_downloads.sql'), 'utf8');
 const MIGRATION_LIKES_WEBSITE = readFileSync(join(ROOT, 'migrations/0003_package_likes_and_website.sql'), 'utf8');
 const MIGRATION_THREAD_ID = readFileSync(join(ROOT, 'migrations/0004_subscription_thread_id.sql'), 'utf8');
+const MIGRATION_ALERT_STATE = readFileSync(join(ROOT, 'migrations/0009_alert_state.sql'), 'utf8');
 
 const SOURCE = 'thunderstore:valheim';
 const NOW = '2026-09-19T12:00:00.000Z';
@@ -278,5 +279,27 @@ describe('schema upgrade from a database without subscriptions.thread_id', () =>
     expect(() => shim.db.exec(SCHEMA)).not.toThrow();
     expect(() => shim.db.exec(SCHEMA)).not.toThrow();
     expect(() => shim.db.exec(MIGRATION_THREAD_ID)).toThrow(/duplicate column/);
+  });
+});
+
+describe('schema upgrade from a database without alert_state', () => {
+  const withoutTable = (): D1Shim => {
+    const shim = new D1Shim();
+    shim.db.exec(SCHEMA.replace(/CREATE TABLE IF NOT EXISTS alert_state \([^;]*\);/, ''));
+    return shim;
+  };
+
+  it('the fixture lacks the table and the alert queries fail on it', async () => {
+    await expect(new D1Store(withoutTable().asD1()).getAlertStates(['a'])).rejects.toThrow(/alert_state/);
+  });
+
+  it('the migration creates the table, is repeatable, and the alert queries then work', async () => {
+    const shim = withoutTable();
+    shim.db.exec(MIGRATION_ALERT_STATE);
+    shim.db.exec(MIGRATION_ALERT_STATE);
+    const store = new D1Store(shim.asD1());
+    await store.setAlertState('a', { level: 2, notifiedAt: NOW });
+    expect((await store.getAlertStates(['a'])).get('a')).toEqual({ level: 2, notifiedAt: NOW });
+    expect(() => shim.db.exec(SCHEMA)).not.toThrow();
   });
 });

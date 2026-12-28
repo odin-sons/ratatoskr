@@ -5,7 +5,7 @@
 -- needs migrations/0001_outbox_delivered_at.sql once, and one created before `packages.download_url` and
 -- `packages.downloads` existed needs migrations/0002_package_download_url_and_downloads.sql once, and one created before
 -- `packages.likes` and `packages.website_url` existed needs migrations/0003_package_likes_and_website.sql once, and one
--- created before `subscriptions.thread_id` existed needs migrations/0004_subscription_thread_id.sql once, before this file.
+-- created before `subscriptions.thread_id` existed needs migrations/0004_subscription_thread_id.sql once, and one created before `alert_state` existed needs migrations/0009_alert_state.sql once (applying this file creates the same table), before this file.
 
 CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY,
