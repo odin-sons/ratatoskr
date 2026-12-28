@@ -12,12 +12,12 @@ const config = { id: 'hexium:valheim', store: 'hexium' as const, community: 'val
 const state = makeState({ cursor: null, etag: '"h1"' });
 const EVERY = CADENCE.hexiumIndexEveryNthTick;
 
-async function poll(tickIndex: number, degradation?: number) {
+async function poll(tickIndex: number, degradation?: number, source: { indexScan?: boolean } = {}) {
   const fake = createFakeFetch([
     [LISTING, () => text(fixture('hexium-listing.json'))],
     [INDEX, () => text(syntheticIndex(3))],
   ]);
-  const adapter = new HexiumAdapter(config, { getAllKnownVersions: async () => new Map(), getKnownVersions: async () => new Map() });
+  const adapter = new HexiumAdapter({ ...config, ...source }, { getAllKnownVersions: async () => new Map(), getKnownVersions: async () => new Map() });
   const res = await adapter.poll(makeCtx(fake, { tickIndex, state, ...(degradation === undefined ? {} : { degradation }) }));
   return { res, indexReads: fake.callsTo(INDEX).length, listingReads: fake.callsTo(LISTING).length };
 }
@@ -28,6 +28,21 @@ async function scanTicks(degradation: number | undefined, count = 6): Promise<nu
   for (let k = 1; k <= count * EVERY; k += 1) if ((await poll(k, degradation)).indexReads > 0) scanned.push(k);
   return scanned;
 }
+
+describe('HexiumAdapter: the index scan switched off in the config', () => {
+  it('never reads the index with indexScan false, and still reads the listing every tick', async () => {
+    for (const tick of [1, 2, 3, 6, 9]) {
+      const { res, indexReads, listingReads } = await poll(tick, undefined, { indexScan: false });
+      expect(indexReads).toBe(0);
+      expect(listingReads).toBe(1);
+      expect(res.status).toBe('ok');
+    }
+  });
+
+  it('reads the index on its cadence with indexScan true', async () => {
+    expect((await poll(3, undefined, { indexScan: true })).indexReads).toBe(1);
+  });
+});
 
 describe('HexiumAdapter: the index scan under D1 usage degradation', () => {
   it('scans every third tick with no degradation, or with step 1 (which only pauses extras)', async () => {

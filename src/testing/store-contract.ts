@@ -684,6 +684,35 @@ export function runStoreContract(name: string, create: () => Promise<StoreContra
       });
     });
 
+    describe('loadRunState', () => {
+      it('returns the enabled subscriptions, the states that exist and the alert states that exist', async () => {
+        const env = await setup([makeSubscription({ id: 'a' }), makeSubscription({ id: 'b', webhookUrl: 'https://discord.invalid/api/webhooks/2/t' })]);
+        await env.setSubscriptionEnabled('b', false);
+        await env.store.commit({
+          source: 'thunderstore:valheim',
+          packages: [],
+          events: [],
+          outbox: [],
+          state: { id: 'thunderstore:valheim', cursor: 'c', etag: null, bootstrapped: true, lastOkAt: '2026-10-04T10:00:00.000Z' },
+        });
+        await env.store.setAlertState('a:one', { level: 2, notifiedAt: '2026-10-04T10:00:00.000Z' });
+
+        const state = await env.store.loadRunState(['thunderstore:valheim', 'hexium:valheim'], ['a:one', 'a:missing']);
+        expect(state.subscriptions.map((s) => s.id)).toEqual(['a']);
+        expect([...state.sources.keys()]).toEqual(['thunderstore:valheim']);
+        expect(state.sources.get('thunderstore:valheim')).toMatchObject({ cursor: 'c', bootstrapped: true });
+        expect([...state.alerts.keys()]).toEqual(['a:one']);
+      });
+
+      it('returns empty maps when nothing is stored', async () => {
+        const env = await setup([]);
+        const state = await env.store.loadRunState(['thunderstore:valheim'], ['k']);
+        expect(state.subscriptions).toEqual([]);
+        expect(state.sources.size).toBe(0);
+        expect(state.alerts.size).toBe(0);
+      });
+    });
+
     describe('alert state', () => {
       const T1 = '2026-10-04T10:00:00.000Z';
       const T2 = '2026-10-05T10:00:00.000Z';

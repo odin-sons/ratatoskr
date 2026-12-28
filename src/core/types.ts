@@ -66,6 +66,8 @@ export interface SourceConfig {
   /** Thunderstore community identifier, Hexium game slug, or Nexus game domain. */
   community: string;
   enabled: boolean;
+  /** Hexium only: `false` turns the package-index scan off, so updates are seen only through the listing. On when absent. */
+  indexScan?: boolean;
 }
 
 export interface AppConfig {

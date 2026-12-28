@@ -44,8 +44,8 @@ Named after the squirrel that carries messages up and down Yggdrasil.
 
 ## What it does
 
-Every 5 minutes a cron trigger polls the enabled sources once per deployment
-(never per guild), detects new packages and version changes, and delivers them
+Every 5 minutes a cron trigger polls up to two of the enabled sources, rotating, once per deployment
+(never per guild; with three sources each is polled on two ticks out of three), detects new packages and version changes, and delivers them
 to Discord webhooks according to each subscription's filter. Delivery is either
 `immediate` or a periodic `digest` (default every 30 minutes). Digests never
 drop a mod: detail is reduced before messages are split.
@@ -53,7 +53,7 @@ drop a mod: detail is reduced before messages are split.
 | Source | Detects new | Detects updates |
 |---|---|---|
 | Thunderstore | yes | yes |
-| Hexium | yes | yes, with up to ~15 minutes of extra latency |
+| Hexium | yes | only for packages on its first listing page (with `indexScan` on: all, with up to ~15 minutes of extra latency) |
 | Nexus Mods (optional) | yes | yes |
 
 The first run for each source only records current state and posts nothing.
@@ -239,7 +239,7 @@ in CI) and not bundled into the Worker.
   "userAgent": "ratatoskr/1.0.2 (+https://github.com/odin-sons/ratatoskr; unofficial mod notifier)",
   "sources": [
     { "id": "thunderstore:valheim", "store": "thunderstore", "community": "valheim", "enabled": true },
-    { "id": "hexium:valheim", "store": "hexium", "community": "valheim", "enabled": true },
+    { "id": "hexium:valheim", "store": "hexium", "community": "valheim", "enabled": true, "indexScan": false },
     { "id": "nexus:valheim", "store": "nexus", "community": "valheim", "enabled": false }
   ]
 }
@@ -253,6 +253,9 @@ in CI) and not bundled into the Worker.
   or Nexus game domain.
 - `sources[].enabled`: Nexus is disabled by default. The validator warns if a
   Nexus source is enabled.
+- `sources[].indexScan`: Hexium only, optional. `false` turns the package-index scan off (the shipped config does
+  this: the scan needs more CPU than the Workers Free plan allows), so Hexium updates are seen only when the package
+  is on the first listing page. On when absent.
 
 ### Store emoji (`STORE_EMOJIS`)
 
@@ -519,8 +522,9 @@ pnpm check             # typecheck, lint, tests and config validation
 - **Nothing arrives for a subscription.** Check that its filter is not
   excluding everything (for example `kinds` or `watchlist`), that NSFW content
   is not the only thing being reported, and that the row is `enabled`.
-- **Updates from Hexium arrive late.** By design: updates to existing Hexium
-  packages are detected on a slower cadence (about every 15 minutes).
+- **Updates from Hexium are missing or late.** By design: with `indexScan` off (the shipped
+  setting) an update to an existing Hexium package is seen only while the package is on the
+  first page of Hexium's listing; with it on, updates are detected about every 15 minutes.
 - **Upstream stopped returning data.** Parts of the Thunderstore and Hexium
   APIs are undocumented and may change. The Worker fails soft and keeps
   serving the other sources; see [docs/api-notes.md](docs/api-notes.md).

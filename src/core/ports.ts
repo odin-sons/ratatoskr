@@ -30,7 +30,23 @@ export interface CommitBatch {
   state: SourceState;
 }
 
+/** What every run reads before it polls anything. */
+export interface RunState {
+  /** Enabled subscriptions. */
+  subscriptions: Subscription[];
+  /** State per requested source that has a row. */
+  sources: Map<SourceId, SourceState>;
+  /** Requested alert states that exist. */
+  alerts: Map<string, AlertState>;
+}
+
 export interface Store {
+  /**
+   * Enabled subscriptions, the state of `sourceIds` and the alert states of `alertKeys` in one round trip. A missing
+   * alert table yields no alert states; it never fails the run.
+   */
+  loadRunState(sourceIds: SourceId[], alertKeys: string[]): Promise<RunState>;
+
   getSourceState(source: SourceId): Promise<SourceState | null>;
 
   /** Latest known version per package id, for the ids requested (implementation chunks under the bound-param limit). */

@@ -2,7 +2,7 @@
 import { CLOUDFLARE, DEFAULT_DIGEST_INTERVAL_MIN, OUTBOX_MAX_ATTEMPTS } from '../core/constants.ts';
 import { parseFilter } from '../core/filter.ts';
 import { releaseKey } from '../core/ids.ts';
-import type { CommitBatch, EventDetails, Store } from '../core/ports.ts';
+import type { CommitBatch, EventDetails, RunState, Store } from '../core/ports.ts';
 import { sanitizeLogText } from '../core/report.ts';
 import type {
   AlertState,
@@ -184,6 +184,10 @@ const RESCHEDULE_IDS_PER_QUERY = CLOUDFLARE.d1MaxBoundParams - 1;
 const EVENT_IDS_PER_QUERY = CLOUDFLARE.d1MaxBoundParams;
 const ALERT_KEYS_PER_QUERY = CLOUDFLARE.d1MaxBoundParams;
 
+function sqlSourceStates(ids: number): string {
+  return `SELECT ${SOURCE_COLUMNS.join(', ')} FROM sources WHERE id IN (${placeholders(ids)})`;
+}
+
 function sqlAlertStates(keys: number): string {
   return `SELECT alert_key, level, notified_at FROM alert_state WHERE alert_key IN (${placeholders(keys)})`;
 }
@@ -274,6 +278,43 @@ export class D1Store implements Store {
 
   constructor(db: D1Database) {
     this.db = db;
+  }
+
+  async loadRunState(sourceIds: SourceId[], alertKeys: string[]): Promise<RunState> {
+    const ids = [...new Set(sourceIds)];
+    const keys = [...new Set(alertKeys)];
+    if (ids.length > 0 && ids.length <= ALERT_KEYS_PER_QUERY && keys.length <= ALERT_KEYS_PER_QUERY) {
+      try {
+        const statements = [this.db.prepare(SQL_SUBSCRIPTIONS), this.db.prepare(sqlSourceStates(ids.length)).bind(...ids)];
+        if (keys.length > 0) statements.push(this.db.prepare(sqlAlertStates(keys.length)).bind(...keys));
+        const [subscriptions, sources, alerts] = await this.db.batch<Record<string, unknown>>(statements);
+        return {
+          subscriptions: mapValidSubscriptions(subscriptions!.results as unknown as SubscriptionCols[]),
+          sources: new Map((sources!.results as unknown as SourceCols[]).map((row) => [row.id, mapSourceState(row)])),
+          alerts: new Map(
+            ((alerts?.results ?? []) as unknown as { alert_key: string; level: number; notified_at: string }[]).map((row) => [
+              row.alert_key,
+              { level: row.level, notifiedAt: row.notified_at },
+            ]),
+          ),
+        };
+      } catch (err) {
+        console.warn(`run state batch failed, reading it query by query: ${sanitizeLogText(err instanceof Error ? err.message : String(err))}`);
+      }
+    }
+    const subscriptions = await this.listSubscriptions();
+    const sources = new Map<SourceId, SourceState>();
+    for (const id of ids) {
+      const state = await this.getSourceState(id);
+      if (state !== null) sources.set(id, state);
+    }
+    let alerts = new Map<string, AlertState>();
+    try {
+      alerts = await this.getAlertStates(keys);
+    } catch {
+      console.warn('alert states not read');
+    }
+    return { subscriptions, sources, alerts };
   }
 
   async getSourceState(source: SourceId): Promise<SourceState | null> {

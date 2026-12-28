@@ -66,6 +66,13 @@ describe('validateConfig', () => {
     expect(errors).toMatch(/enabled: must be a boolean/);
   });
 
+  it('accepts a boolean indexScan, keeps it, and rejects any other value', () => {
+    const hexium = { id: 'hexium:valheim', store: 'hexium', community: 'valheim', enabled: true };
+    const ok = validateConfig(config({ sources: [{ ...hexium, indexScan: false }] }));
+    expect(ok.ok && ok.config.sources[0]).toMatchObject({ indexScan: false });
+    expect(errorsOf(config({ sources: [{ ...hexium, indexScan: 'no' }] }))).toContain('sources[0].indexScan: must be a boolean');
+  });
+
   it('rejects unknown keys', () => {
     expect(errorsOf(config({ extra: 1 })).join('\n')).toMatch(/unknown key "extra"/);
   });

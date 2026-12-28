@@ -30,7 +30,7 @@ const DIGEST_INTERVAL_MIN_BOUND = 5;
 const DIGEST_INTERVAL_MAX_BOUND = 1440;
 
 const CONFIG_KEYS = ['userAgent', 'sources'];
-const SOURCE_KEYS = ['id', 'store', 'community', 'enabled'];
+const SOURCE_KEYS = ['id', 'store', 'community', 'enabled', 'indexScan'];
 const FILTER_KEYS = [
   'sources',
   'kinds',
@@ -118,6 +118,10 @@ export function validateConfig(raw: unknown): ConfigResult {
         errors.push(`${path}.enabled: must be a boolean`);
         ok = false;
       }
+      if (item.indexScan !== undefined && typeof item.indexScan !== 'boolean') {
+        errors.push(`${path}.indexScan: must be a boolean`);
+        ok = false;
+      }
       if (typeof item.id !== 'string' || item.id === '') {
         errors.push(`${path}.id: must be a non-empty string`);
         ok = false;
@@ -144,6 +148,7 @@ export function validateConfig(raw: unknown): ConfigResult {
         store: source.store,
         community: source.community,
         enabled: source.enabled,
+        ...(source.indexScan === undefined ? {} : { indexScan: source.indexScan }),
       });
       if (source.store === 'nexus' && source.enabled) {
         warnings.push(

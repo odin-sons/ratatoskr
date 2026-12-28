@@ -4,6 +4,7 @@ import { raiseCapAlerts, type SourceCapUsage } from './alerts.ts';
 import { SubrequestBudget } from './budget.ts';
 import { maybeSendWeeklyReport } from './weekly.ts';
 import { readDegradation, runUsageMonitor } from './usage-monitor.ts';
+import { DEGRADATION_KEY } from './usage.ts';
 import {
   CADENCE,
   CLOUDFLARE,
@@ -22,7 +23,7 @@ import { fanOut, type CompiledSubscription } from './fanout.ts';
 import type { Clock, PollContext, Sender, SourceAdapter, Store, UsageReader } from './ports.ts';
 import { sanitizeLogText } from './report.ts';
 import type { Language } from '../i18n/index.ts';
-import type { AppConfig, CapUsage, ModEvent, PackageSnapshot, SourceId, SourceState, StoreEmojis } from './types.ts';
+import type { AlertState, AppConfig, CapUsage, ModEvent, PackageSnapshot, SourceId, SourceState, StoreEmojis } from './types.ts';
 
 export type { Renderer } from './drain.ts';
 
@@ -112,6 +113,10 @@ interface Run {
   tickIndex: number;
   sliceHint: number | undefined;
   subs: CompiledSubscription[];
+  /** State of every enabled source, read once at the start of the run. */
+  sourceStates: Map<SourceId, SourceState>;
+  /** Alert states read with the run state: the stored degradation step. */
+  alerts: Map<string, AlertState>;
   degradation: number;
 }
 
@@ -128,7 +133,7 @@ export async function runTick(deps: TickDeps, scheduledTimeMs: number): Promise<
   const usages: SourceCapUsage[] = [];
 
   if (run !== null) {
-    const monitor = await runUsageMonitor({ store: deps.store, reader: deps.usage, budget, now: run.now, tickIndex: run.tickIndex });
+    const monitor = await runUsageMonitor({ store: deps.store, reader: deps.usage, budget, now: run.now, tickIndex: run.tickIndex, alerts: run.alerts });
     run.degradation = monitor.degradation;
     report.usageStep = monitor.degradation;
     usages.push(...monitor.usages);
@@ -159,7 +164,7 @@ export async function runReconcile(deps: TickDeps, scheduledTimeMs: number, reco
   const run = await startRun(deps, budget, scheduledTimeMs, sliceHint, report);
   const candidates = deps.adapters.filter((a) => a.config.enabled && a.reconcile !== undefined);
   const jobs: ChangelogJob[] = [];
-  const degradation = run === null ? 0 : await readDegradation(deps.store, deps.usage, run.now);
+  const degradation = run === null ? 0 : await readDegradation(deps.store, deps.usage, run.now, run.alerts);
   report.usageStep = degradation;
   const paused = degradation >= DEGRADATION.pauseExtrasFrom;
 
@@ -239,12 +244,25 @@ async function startRun(
 ): Promise<Run | null> {
   const now = deps.clock.now();
   try {
-    const subs = (await deps.store.listSubscriptions())
-      .filter((s) => s.enabled)
-      .map((sub) => ({ sub, filter: compileFilter(sub.filter) }));
-    return { deps, budget, now, nowIso: now.toISOString(), tickIndex: Math.floor(scheduledTimeMs / TICK_MS), sliceHint, subs, degradation: 0 };
+    const loaded = await deps.store.loadRunState(
+      deps.adapters.map((a) => a.config.id),
+      [DEGRADATION_KEY],
+    );
+    const subs = loaded.subscriptions.filter((s) => s.enabled).map((sub) => ({ sub, filter: compileFilter(sub.filter) }));
+    return {
+      deps,
+      budget,
+      now,
+      nowIso: now.toISOString(),
+      tickIndex: Math.floor(scheduledTimeMs / TICK_MS),
+      sliceHint,
+      subs,
+      sourceStates: loaded.sources,
+      alerts: loaded.alerts,
+      degradation: 0,
+    };
   } catch (err) {
-    report.drainError = `listSubscriptions failed: ${errorMessage(err)}`;
+    report.drainError = `run state not read: ${errorMessage(err)}`;
     for (const a of deps.adapters) {
       report.sources[a.config.id] = { status: 'error', events: 0, error: report.drainError };
     }
@@ -314,7 +332,7 @@ async function processSource(run: Run, adapter: SourceAdapter, kind: 'tick' | 'r
   const { deps, now, nowIso } = run;
   const { store } = deps;
   const id = adapter.config.id;
-  const state = await store.getSourceState(id);
+  const state = run.sourceStates.get(id) ?? null;
   const ctx: PollContext = {
     fetch: run.budget.wrapFetch(deps.fetch),
     userAgent: deps.config.userAgent,

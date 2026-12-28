@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { OUTBOX_MAX_ATTEMPTS } from '../core/constants.ts';
 import { releaseKey } from '../core/ids.ts';
-import type { CommitBatch, EventDetails, Store } from '../core/ports.ts';
+import type { CommitBatch, EventDetails, RunState, Store } from '../core/ports.ts';
 import type {
   AlertState,
   DueDelivery,
@@ -62,6 +62,16 @@ export class MemoryStore implements Store {
 
   pendingRows(): StoredOutboxRow[] {
     return this.outboxRows().filter((r) => !r.delivered && !r.parked);
+  }
+
+  async loadRunState(sourceIds: SourceId[], alertKeys: string[]): Promise<RunState> {
+    const sources = new Map<SourceId, SourceState>();
+    for (const id of sourceIds) {
+      const state = await this.getSourceState(id);
+      if (state !== null) sources.set(id, state);
+    }
+    const alerts = await this.getAlertStates(alertKeys).catch(() => new Map<string, AlertState>());
+    return { subscriptions: await this.listSubscriptions(), sources, alerts };
   }
 
   async getSourceState(source: SourceId): Promise<SourceState | null> {

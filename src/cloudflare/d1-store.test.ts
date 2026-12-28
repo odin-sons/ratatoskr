@@ -369,6 +369,51 @@ describe('D1 adapter', () => {
     });
   });
 
+  describe('loadRunState', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('reads everything in one batch of three statements', async () => {
+      addSub(shim, 's1');
+      shim.db.exec(`INSERT INTO sources (id, cursor, etag, bootstrapped, last_ok_at) VALUES ('${SOURCE}', 'c', NULL, 1, NULL)`);
+      shim.db.exec("INSERT INTO alert_state (alert_key, level, notified_at) VALUES ('k', 1, '2026-09-19T00:00:00.000Z')");
+      const loaded = await store.loadRunState([SOURCE, 'hexium:valheim'], ['k']);
+      expect(shim.batchSizes).toEqual([3]);
+      expect(loaded.subscriptions.map((sub) => sub.id)).toEqual(['s1']);
+      expect([...loaded.sources.keys()]).toEqual([SOURCE]);
+      expect(loaded.alerts.get('k')).toEqual({ level: 1, notifiedAt: '2026-09-19T00:00:00.000Z' });
+    });
+
+    it('still returns subscriptions and source states when the alert table is missing', async () => {
+      addSub(shim, 's1');
+      shim.db.exec(`INSERT INTO sources (id, cursor, etag, bootstrapped, last_ok_at) VALUES ('${SOURCE}', 'c', NULL, 1, NULL)`);
+      shim.db.exec('DROP TABLE alert_state');
+      const loaded = await store.loadRunState([SOURCE], ['k']);
+      expect(loaded.subscriptions.map((sub) => sub.id)).toEqual(['s1']);
+      expect(loaded.sources.get(SOURCE)).toMatchObject({ cursor: 'c', bootstrapped: true });
+      expect(loaded.alerts.size).toBe(0);
+    });
+
+    it('reads query by query when more sources are asked for than one statement can bind', async () => {
+      addSub(shim, 's1');
+      const ids = Array.from({ length: 101 }, (_, i) => `nexus:g${i}`);
+      shim.db.exec("INSERT INTO sources (id, cursor, etag, bootstrapped, last_ok_at) VALUES ('nexus:g100', 'c', NULL, 1, NULL)");
+      const loaded = await store.loadRunState(ids, []);
+      expect(shim.batchSizes).toEqual([]);
+      expect([...loaded.sources.keys()]).toEqual(['nexus:g100']);
+    });
+
+    it('fails when a source state cannot be read, rather than treating the source as new', async () => {
+      shim.failWhen = (sql) => sql.includes('FROM sources');
+      await expect(store.loadRunState([SOURCE], [])).rejects.toThrow();
+    });
+  });
+
   describe('listSubscriptions', () => {
     it('parses filters, applies default interval and skips disabled', async () => {
       addSub(shim, 's1', { filter: '{"kinds":["new"],"allowNsfw":true}', interval: null });
@@ -658,6 +703,7 @@ describe('D1 adapter', () => {
       await spy.getKnownVersions(SOURCE, ['Owner-Name']);
       await spy.getAllKnownVersions(SOURCE);
       await spy.listSubscriptions();
+      await spy.loadRunState([SOURCE], ['k']);
       await spy.recentEventsByReleaseKeys(['k'], '2026-01-01T00:00:00.000Z');
       await spy.takeDue('2026-09-19T00:00:00.000Z', 10);
       await spy.markFailedMany([o.id], '2026-09-19T00:00:00.000Z', false);

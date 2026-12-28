@@ -52,7 +52,8 @@ in-memory store and the D1 store over a SQLite shim).
 ## Sources
 
 Per game, per store. Game is configuration, not code. Cost is linear in
-enabled sources: one listing fetch per source per tick (Hexium adds an index read and
+enabled sources, but a tick polls at most `TICK_BUDGET.maxListingFetches` (2) of them, rotating by tick index, so with three
+sources each one is polled on two ticks out of three (Hexium with the index scan on adds an index read and
 at most 15 lookups every 3rd tick).
 
 | Source | Per-tick listing | Covers new | Covers updates |
@@ -69,11 +70,21 @@ lean package index `/api/experimental/package-index/` (NDJSON, one line per
 package with only its latest version, ~515 KB for 1318 packages, growing only with
 the package count) plus one per-package lookup
 `/api/experimental/package/{namespace}/{name}/` for each package that changed.
+**CPU is the binding limit.** Telemetry of the production Worker (2026-12-25 to 12-28) showed ticks at 10-30 ms of CPU
+and Hexium index-scan ticks at 45-78 ms, against the 10 ms the free plan enforces; Cloudflare enforced it in episodes of
+hours, and a killed tick commits nothing and repeats. Therefore the shipped `ratatoskr.config.json` sets
+`"indexScan": false` on the Hexium source: no index read, and Hexium is polled through its listing only (new packages
+on the first listing page, and updates of known packages that show up on it). An update of a Hexium package that
+is not on the first listing page is not detected while the scan is off. Set `"indexScan": true` (or omit it) only
+on a plan with more CPU, and keep the scan tick (`tickIndex % 3 === 0`) inside the sources polled that tick: with
+three sources it always is, with another number of sources the rotation can skip it. The rest of this section
+describes the scan.
+
 Hexium therefore runs on a **split cadence**:
 
 - every tick: `frontend/packages?page=1` — 20 items, cheap, catches new
   packages within one tick, with their flags
-- every 3rd tick (~15 min): read the index once and scan it in a single
+- every 3rd tick (~15 min), only with `indexScan` on: read the index once and scan it in a single
   `indexOf` pass, comparing each line's `version_number` with the versions the
   store already knows. Candidates are the packages whose version differs and the
   packages the store has never seen (this path only runs after bootstrap).
@@ -91,7 +102,7 @@ Hexium therefore runs on a **split cadence**:
   lookup. A known package whose version changed always gets one: on a scan tick via the index, on other ticks via
   the listing page (at most 6 per tick).
 
-Updates on Hexium arrive with up to 15 minutes of latency, plus one scan
+With `indexScan` on, updates on Hexium arrive with up to 15 minutes of latency, plus one scan
 interval per 15 pending changes. That is acceptable for a digest that fires
 every 30 minutes anyway. Neither the listing nor the index honours
 `If-None-Match` (no `ETag`, no `Last-Modified`), so every scan downloads the
@@ -792,7 +803,7 @@ Analytics: Read, so it counts every database and every client of the account, ma
 included. It needs the Worker secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ANALYTICS_TOKEN`; without
 both it is off and nothing below applies.
 
-On each tick with `tickIndex % 3 === 1` (every 15 minutes, never on a Hexium scan tick) the tick spends
+On each tick with `tickIndex % 12 === 1` (once an hour) the tick spends
 one subrequest on that read. From it:
 
 - Usage alerts go to the alert channel through the machinery of "Limit alerts", at 50, 70, 85 and

@@ -11,7 +11,7 @@ import { WEEKLY_REPORT_KEY } from './weekly.ts';
 const HX = 'hexium:valheim';
 const WEBHOOK = 'https://discord.invalid/api/webhooks/9/alert-token';
 const TODAY = FIXED_NOW_ISO.slice(0, 10);
-const CHECK_TICK = 1_000_000;
+const CHECK_TICK = 1_000_009;
 const at = (tick: number): number => tick * 300_000;
 const FRIDAY_17_00 = Date.UTC(2026, 9, 9, 17, 0);
 
@@ -61,7 +61,7 @@ describe('runTick: the D1 usage monitor', () => {
     expect(alertTexts(h).some((t) => t.includes('D1 rows read today at 55 %'))).toBe(true);
     expect(first.alerts).toBe(alertTexts(h).length);
     const before = alertTexts(h).length;
-    await runTick(h.deps, at(CHECK_TICK + 3));
+    await runTick(h.deps, at(CHECK_TICK + 12));
     expect(alertTexts(h)).toHaveLength(before);
   });
 

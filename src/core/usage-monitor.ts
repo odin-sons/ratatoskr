@@ -3,6 +3,7 @@ import type { SourceCapUsage } from './alerts.ts';
 import type { SubrequestBudget } from './budget.ts';
 import { USAGE_CHECK_EVERY_NTH_TICK } from './constants.ts';
 import type { DailyUsage, Store, UsageReader } from './ports.ts';
+import type { AlertState } from './types.ts';
 import { sanitizeLogText } from './report.ts';
 import { DEGRADATION_KEY, degradationLevel, usageCaps } from './usage.ts';
 
@@ -15,6 +16,8 @@ export interface MonitorInput {
   budget: SubrequestBudget;
   now: Date;
   tickIndex: number;
+  /** Alert states already read with the run state; the stored step is taken from here without a query. */
+  alerts?: ReadonlyMap<string, AlertState>;
 }
 
 export interface MonitorOutcome {
@@ -34,11 +37,16 @@ interface StoredStep {
 
 const utcDate = (iso: string): string => iso.slice(0, 10);
 
-async function readStored(store: Pick<Store, 'getAlertStates'>, reader: UsageReader | undefined, now: Date): Promise<StoredStep> {
+async function readStored(
+  store: Pick<Store, 'getAlertStates'>,
+  reader: UsageReader | undefined,
+  now: Date,
+  alerts?: ReadonlyMap<string, AlertState>,
+): Promise<StoredStep> {
   const none: StoredStep = { step: 0, level: 0, stale: false };
   if (reader === undefined) return none;
   try {
-    const row = (await store.getAlertStates([DEGRADATION_KEY])).get(DEGRADATION_KEY);
+    const row = (alerts ?? (await store.getAlertStates([DEGRADATION_KEY]))).get(DEGRADATION_KEY);
     if (row === undefined) return none;
     const stale = utcDate(row.notifiedAt) !== utcDate(now.toISOString());
     return { step: stale ? 0 : row.level, level: row.level, stale };
@@ -49,14 +57,19 @@ async function readStored(store: Pick<Store, 'getAlertStates'>, reader: UsageRea
 }
 
 /** The degradation step to apply now: the one stored today, 0 when the monitor is off or the stored one is from an earlier UTC day. */
-export async function readDegradation(store: Pick<Store, 'getAlertStates'>, reader: UsageReader | undefined, now: Date): Promise<number> {
-  return (await readStored(store, reader, now)).step;
+export async function readDegradation(
+  store: Pick<Store, 'getAlertStates'>,
+  reader: UsageReader | undefined,
+  now: Date,
+  alerts?: ReadonlyMap<string, AlertState>,
+): Promise<number> {
+  return (await readStored(store, reader, now, alerts)).step;
 }
 
 /** Applies the step stored today; every `USAGE_CHECK_EVERY_NTH_TICK`th tick also reads today's usage, stores the step and returns the limits to alert on. Never fails a run. */
 export async function runUsageMonitor(input: MonitorInput): Promise<MonitorOutcome> {
-  const { store, reader, budget, now, tickIndex } = input;
-  const stored = await readStored(store, reader, now);
+  const { store, reader, budget, now, tickIndex, alerts } = input;
+  const stored = await readStored(store, reader, now, alerts);
   if (reader === undefined || tickIndex % USAGE_CHECK_EVERY_NTH_TICK !== 1 || !budget.tryConsume()) return { degradation: stored.step, usages: [] };
   let today: DailyUsage | undefined;
   try {

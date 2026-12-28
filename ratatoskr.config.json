@@ -11,7 +11,8 @@
       "id": "hexium:valheim",
       "store": "hexium",
       "community": "valheim",
-      "enabled": true
+      "enabled": true,
+      "indexScan": false
     },
     {
       "id": "nexus:valheim",

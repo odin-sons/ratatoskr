@@ -67,8 +67,8 @@ export const PROJECTION_ALERT_THRESHOLDS = [1] as const;
 /** Elapsed time of the UTC day before which usage is not extrapolated. */
 export const PROJECTION_MIN_ELAPSED_MS = 3 * 3_600_000;
 
-/** The usage monitor reads the analytics API when `tickIndex % N === 1`: every 15 minutes, off the Hexium scan ticks. */
-export const USAGE_CHECK_EVERY_NTH_TICK = 3;
+/** The usage monitor reads the analytics API when `tickIndex % N === 1`: once an hour. */
+export const USAGE_CHECK_EVERY_NTH_TICK = 12;
 
 /** Shares of a D1 daily limit (the larger of rows read and rows written) at which degradation steps 1, 2 and 3 apply. */
 export const DEGRADATION_THRESHOLDS = [0.7, 0.85, 0.95] as const;
@@ -99,7 +99,8 @@ export const USAGE_API = { timeoutMs: 8_000, groupLimit: 1000 } as const;
  * whatever exceeds a cap or the budget is deferred to the next tick.
  */
 export const TICK_BUDGET = {
-  maxListingFetches: 6,
+  /** Sources polled per tick; the others wait for a later tick, so each tick pays for at most this many polls (CPU limit). */
+  maxListingFetches: 2,
   maxChangelogFetches: 12,
   maxDiscordSends: 24,
   /** Outbox rows taken per drain. */

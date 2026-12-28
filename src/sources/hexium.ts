@@ -217,6 +217,7 @@ export class HexiumAdapter implements SourceAdapter {
 
   /** Every `hexiumIndexEveryNthTick`th tick; rarer under degradation step 2, never under step 3. */
   private scanDue(ctx: PollContext): boolean {
+    if (this.config.indexScan === false) return false;
     const degradation = ctx.degradation ?? 0;
     if (degradation >= DEGRADATION.pauseScanFrom) return false;
     const every = CADENCE.hexiumIndexEveryNthTick * (degradation >= DEGRADATION.rarerScanFrom ? DEGRADATION.rarerScanFactor : 1);

@@ -8,8 +8,8 @@ import { DEGRADATION_KEY } from './usage.ts';
 import { readDegradation, runUsageMonitor } from './usage-monitor.ts';
 
 const NOW = new Date('2026-10-04T12:00:00.000Z');
-const CHECK_TICK = 4;
-const OTHER_TICK = 5;
+const CHECK_TICK = 13;
+const OTHER_TICK = 14;
 
 const today = (readShare: number, writeShare = 0): DailyUsage => ({
   date: '2026-10-04',
@@ -52,10 +52,10 @@ describe('runUsageMonitor', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('reads the analytics API on every third tick only, and spends one subrequest on it', async () => {
+  it('reads the analytics API on every twelfth tick only, and spends one subrequest on it', async () => {
     const r = reader(today(0.1));
     const { run } = setup(r);
-    for (const tick of [CHECK_TICK, CHECK_TICK + 1, CHECK_TICK + 2, CHECK_TICK + 3]) await run(tick);
+    for (let tick = CHECK_TICK; tick <= CHECK_TICK + 12; tick += 1) await run(tick);
     expect(r.calls).toBe(2);
     const budget = new SubrequestBudget();
     await run(CHECK_TICK, budget);
@@ -83,21 +83,21 @@ describe('runUsageMonitor', () => {
     const { store, run } = setup(reader(today(0.9)));
     await run(CHECK_TICK);
     const write = vi.spyOn(store, 'setAlertState');
-    await run(CHECK_TICK + 3);
+    await run(CHECK_TICK + 12);
     expect(write).not.toHaveBeenCalled();
   });
 
   it('lowers the step when usage falls, as after midnight', async () => {
     const { store, run } = setup(reader(today(0.96), today(0.02)));
     expect((await run(CHECK_TICK)).degradation).toBe(3);
-    expect((await run(CHECK_TICK + 3)).degradation).toBe(0);
+    expect((await run(CHECK_TICK + 12)).degradation).toBe(0);
     expect(store.alertStates.get(DEGRADATION_KEY)?.level).toBe(0);
   });
 
   it('keeps the stored step when the analytics API fails, and says so without failing the run', async () => {
     const { store, run } = setup(reader(today(0.9), new Error('analytics API answered 502')));
     await run(CHECK_TICK);
-    const outcome = await run(CHECK_TICK + 3);
+    const outcome = await run(CHECK_TICK + 12);
     expect(outcome).toEqual({ degradation: 2, usages: [] });
     expect(store.alertStates.get(DEGRADATION_KEY)?.level).toBe(2);
     expect(vi.mocked(console.warn).mock.calls.some((c) => String(c[0]).includes('usage monitor failed: Error: analytics API answered 502'))).toBe(true);

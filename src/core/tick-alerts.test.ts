@@ -108,11 +108,11 @@ describe('runTick: limit alerts', () => {
     expect(vi.mocked(console.warn).mock.calls.some((c) => String(c[0]).includes('limit alerts failed'))).toBe(true);
   });
 
-  it('does not read the alert state on ticks where no source reported a limit', async () => {
+  it('reads the alert state only with the run state on ticks where no source reported a limit', async () => {
     const { h, adapter } = setup();
     const read = vi.spyOn(h.store, 'getAlertStates');
     adapter.enqueue(okPoll([]));
     await runTick(h.deps, scheduled);
-    expect(read).not.toHaveBeenCalled();
+    expect(read.mock.calls).toEqual([[['d1:degradation']]]);
   });
 });
