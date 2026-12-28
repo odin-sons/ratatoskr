@@ -364,8 +364,11 @@ stays correct if that string never varies by destination.
 to an existing table ships as a numbered file in `migrations/`, applied once
 (`0001_outbox_delivered_at.sql` adds `outbox.delivered_at` and its indexes,
 `0002_package_download_url_and_downloads.sql` adds `packages.download_url` and `packages.downloads`,
-`0003_package_likes_and_website.sql` adds `packages.likes` and `packages.website_url`); a test
+`0003_package_likes_and_website.sql` adds `packages.likes` and `packages.website_url`,
+`0009_alert_state.sql` creates `alert_state`); a test
 applies each migration over the previous schema shape and runs the current queries.
+Migrations are applied by hand: neither the deploy workflow nor the Worker runs them. A release that
+needs one says so in its changelog, and the operator applies it with `wrangler d1 execute` before or right after the deploy.
 
 ## Volume
 

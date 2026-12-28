@@ -117,7 +117,9 @@ Until then, use the manual steps below.
    (for example `pnpm run wrangler d1 execute ratatoskr --remote --file=./migrations/0003_package_likes_and_website.sql`).
    Apply each file once; the current ones are `0001_outbox_delivered_at.sql`,
    `0002_package_download_url_and_downloads.sql`, `0003_package_likes_and_website.sql`
-   and `0004_subscription_thread_id.sql`.
+   `0004_subscription_thread_id.sql` and `0009_alert_state.sql`.
+   Nothing applies migrations for you: neither the deploy nor the Worker runs them, so you run each
+   one by hand against the remote database after upgrading. A Worker deployed ahead of a migration it needs logs the failure and carries on where it can.
    A database created from the current `schema.sql` needs none of them.
 
 4. Review `ratatoskr.config.json` (sources, game, User-Agent) and validate it.
