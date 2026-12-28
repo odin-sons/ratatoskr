@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-28
+
+### Fixed
+
+- Ticks no longer exceed the Workers Free CPU limit of 10 ms. Cloudflare began
+  enforcing it in episodes of hours, and a killed tick commits nothing, so every
+  tick since 2026-12-27 15:20 UTC was killed and no notification went out. A tick
+  now polls at most two sources, rotating by tick index, and reads subscriptions,
+  source states and the degradation step in one D1 batch instead of five round
+  trips. The D1 usage monitor reads the analytics API once an hour instead of
+  every 15 minutes.
+- The Hexium package index scan is off by default (`indexScan: false` in
+  `ratatoskr.config.json`): its ticks took 45-78 ms of CPU. Hexium is polled
+  through its listing only, so an update to a package that is not on the first
+  listing page is not seen. Set `indexScan: true` on a plan with more CPU.
+- A migration, `migrations/0009_alert_state.sql`, creates the `alert_state`
+  table that `schema.sql` had but no migration did. It is safe to apply twice.
+  Migrations are applied by hand with `wrangler d1 execute`; neither the deploy
+  nor the Worker runs them.
+
 ## [1.3.1] - 2026-10-06
 
 ### Fixed
